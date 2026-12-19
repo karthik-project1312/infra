@@ -1,85 +1,39 @@
-locals {
-  project = "pharma"
-  env     = "dev"
-  region  = "us-east-1"
+resource "aws_secretsmanager_secret" "db_credentials" {
+  name                    = "/pharma/${var.env}/db-credentials"
+  description             = "Database credentials for the pharma ${var.env} environment"
+  recovery_window_in_days = 0
+
+  tags = {
+    Name    = "/pharma/${var.env}/db-credentials"
+    Env     = var.env
+    Project = var.project
+  }
 }
 
-data "aws_caller_identity" "current" {}
-
-module "vpc" {
-  source = "../../modules/vpc"
-
-  project               = local.project
-  env                   = local.env
-  region                = local.region
-  vpc_cidr              = "10.0.0.0/16"
-  public_subnet_cidrs   = ["10.0.1.0/24", "10.0.2.0/24"]
-  private_subnet_cidrs  = ["10.0.3.0/24", "10.0.4.0/24"]
-  database_subnet_cidrs = ["10.0.5.0/24", "10.0.6.0/24"]
+resource "aws_secretsmanager_secret_version" "db_credentials" {
+  secret_id = aws_secretsmanager_secret.db_credentials.id
+  secret_string = jsonencode({
+    username = var.db_username
+    password = var.db_password
+    host     = var.db_host
+  })
 }
 
-module "eks" {
-  source = "../../modules/eks"
+resource "aws_secretsmanager_secret" "jwt_secret" {
+  name                    = "/pharma/${var.env}/jwt-secret"
+  description             = "JWT signing secret for the pharma ${var.env} environment"
+  recovery_window_in_days = 0
 
-  project            = local.project
-  env                = local.env
-  vpc_id             = module.vpc.vpc_id
-  subnet_ids         = module.vpc.private_subnets
-  kubernetes_version = "1.33"
-  instance_types     = ["t3.small"]
-  min_size           = 1
-  max_size           = 4
-  desired_size       = 3
+  tags = {
+    Name    = "/pharma/${var.env}/jwt-secret"
+    Env     = var.env
+    Project = var.project
+  }
 }
 
-module "rds" {
-  source = "../../modules/rds"
-
-  project                    = local.project
-  env                        = local.env
-  username                   = "pharmaadmin"
-  password                   = var.db_password
-  vpc_id                     = module.vpc.vpc_id
-  db_subnet_group_name       = module.vpc.database_subnet_group_name
-  eks_node_security_group_id = module.eks.node_security_group_id
-}
-
-module "ecr" {
-  source = "../../modules/ecr"
-
-  project = local.project
-  env     = local.env
-  repositories = [
-    "api-gateway",
-    "auth-service",
-    "drug-catalog-service",
-    "inventory-service",
-    "manufacturing-service",
-    "notification-service",
-    "pharma-ui",
-    "supplier-service",
-    "qc-service",
-  ]
-}
-
-module "iam" {
-  source = "../../modules/iam"
-
-  project           = local.project
-  env               = local.env
-  oidc_provider_arn = module.eks.oidc_provider_arn
-  oidc_provider_url = module.eks.cluster_oidc_issuer_url
-  aws_account_id    = data.aws_caller_identity.current.account_id
-  github_org        = var.github_org
-}
-
-module "secrets_manager" {
-  source = "../../modules/secrets-manager"
-
-  project     = local.project
-  env         = local.env
-  db_username = "pharmaadmin"
-  db_password = var.db_password
-  db_host     = module.rds.db_instance_address
-  jwt_secret  = var.jwt_secret
+resource "aws_secretsmanager_secret_version" "jwt_secret" {
+  secret_id = aws_secretsmanager_secret.jwt_secret.id
+  secret_string = jsonencode({
+    secret = var.jwt_secret
+  })
 }
